@@ -30,6 +30,36 @@ const hr = (t) => {
   line('═');
 };
 
+/**
+ * 显示宽度对齐 —— CJK 字符占 2 列，padEnd/padStart 按码元算会把表格排歪。
+ *
+ * 注意：这里不能图省事写 `${'语料':<16}`。模板字面量的 `${}` 里是**表达式**，
+ * `:` 会被当成三元运算符，`'语料' : <16` 直接抛
+ * "SyntaxError: Missing } in template expression" —— 而且这个错误只在
+ * 真正执行到这一行时才炸，所以 bench 脚本此前从来没跑过。
+ */
+const isWide = (cp) =>
+  (cp >= 0x1100 && cp <= 0x115f) ||
+  (cp >= 0x2e80 && cp <= 0x303e) ||
+  (cp >= 0x3041 && cp <= 0x33ff) ||
+  (cp >= 0x3400 && cp <= 0x4dbf) ||
+  (cp >= 0x4e00 && cp <= 0x9fff) ||
+  (cp >= 0xa000 && cp <= 0xa4cf) ||
+  (cp >= 0xac00 && cp <= 0xd7a3) ||
+  (cp >= 0xf900 && cp <= 0xfaff) ||
+  (cp >= 0xfe30 && cp <= 0xfe6f) ||
+  (cp >= 0xff00 && cp <= 0xff60) ||
+  (cp >= 0xffe0 && cp <= 0xffe6) ||
+  (cp >= 0x20000 && cp <= 0x3fffd);
+
+const width = (s) => {
+  let w = 0;
+  for (const ch of String(s)) w += isWide(ch.codePointAt(0)) ? 2 : 1;
+  return w;
+};
+const padR = (s, n) => String(s) + ' '.repeat(Math.max(0, n - width(s)));
+const padL = (s, n) => ' '.repeat(Math.max(0, n - width(s))) + String(s);
+
 /** 毫秒计时器。 */
 function time(fn, iter) {
   const t0 = process.hrtime.bigint();
@@ -70,7 +100,7 @@ const CORPUS = {
 hr('1. 精确分词器吞吐');
 
 console.log(`  模式: ${tokenizerMode()}\n`);
-console.log(`  ${'语料':<16}${'大小':>10}${'token':>9}${'耗时':>10}${'吞吐':>12}`);
+console.log(`  ${padR('语料', 16)}${padL('大小', 10)}${padL('token', 9)}${padL('耗时', 10)}${padL('吞吐', 12)}`);
 line();
 
 const tokenStats = [];
@@ -81,8 +111,8 @@ for (const [name, text] of Object.entries(CORPUS)) {
   const mbps = bytes / 1024 / 1024 / (ms / 1000);
   tokenStats.push({ name, bytes, tokens, ms, mbps });
   console.log(
-    `  ${name.padEnd(14)}${`${(bytes / 1024).toFixed(0)} KB`.padStart(10)}${String(tokens).padStart(9)}` +
-    `${`${ms.toFixed(1)}ms`.padStart(10)}${`${mbps.toFixed(1)} MB/s`.padStart(12)}`,
+    `  ${padR(name, 16)}${padL(`${(bytes / 1024).toFixed(0)} KB`, 10)}${padL(String(tokens), 9)}` +
+    `${padL(`${ms.toFixed(1)}ms`, 10)}${padL(`${mbps.toFixed(1)} MB/s`, 12)}`,
   );
 }
 line();
@@ -96,7 +126,7 @@ line();
 
 hr('2. 精确计数 vs 启发式估算');
 
-console.log(`  ${'语料':<16}${'精确':>10}${'估算':>10}${'误差':>10}${'MAPE贡献':>12}`);
+console.log(`  ${padR('语料', 16)}${padL('精确', 10)}${padL('估算', 10)}${padL('误差', 10)}${padL('MAPE贡献', 12)}`);
 line();
 
 let sumAbsPct = 0;
@@ -107,8 +137,8 @@ for (const [name, text] of Object.entries(CORPUS)) {
   const mape = (Math.abs(errPct) / 100) * (exact / Object.values(CORPUS).reduce((a, t) => a + countTokens(t, { mode: 'exact' }), 0));
   sumAbsPct += mape;
   console.log(
-    `  ${name.padEnd(14)}${String(exact).padStart(10)}${String(est).padStart(10)}` +
-    `${`${errPct > 0 ? '+' : ''}${errPct.toFixed(1)}%`.padStart(10)}${`${(mape * 100).toFixed(2)}pp`.padStart(12)}`,
+    `  ${padR(name, 16)}${padL(String(exact), 10)}${padL(String(est), 10)}` +
+    `${padL(`${errPct > 0 ? '+' : ''}${errPct.toFixed(1)}%`, 10)}${padL(`${(mape * 100).toFixed(2)}pp`, 12)}`,
   );
 }
 line();
@@ -122,7 +152,7 @@ line();
 
 hr('3. 压缩效果与端到端延迟');
 
-console.log(`  ${'类型':<10}${'原始 tok':>10}${'输出 tok':>10}${'压缩比':>9}${'压缩耗时':>11}${'分块耗时':>11}`);
+console.log(`  ${padR('类型', 10)}${padL('原始 tok', 10)}${padL('输出 tok', 10)}${padL('压缩比', 9)}${padL('压缩耗时', 11)}${padL('分块耗时', 11)}`);
 line();
 
 const store = new ContextStore(':memory:');
@@ -134,8 +164,8 @@ for (const [name, text] of Object.entries(CORPUS)) {
   const chMs = time(() => chunkText(text, { targetTokens: 220, overlapLines: 2 }), Math.max(2, Math.min(ITER, 10)));
   const ratio = r.rawTokens > 0 ? ((1 - r.outTokens / r.rawTokens) * 100).toFixed(1) : '0.0';
   console.log(
-    `  ${kind.padEnd(8)}${String(r.rawTokens).padStart(10)}${String(r.outTokens).padStart(10)}` +
-    `${`${ratio}%`.padStart(9)}${`${cMs.toFixed(1)}ms`.padStart(11)}${`${chMs.toFixed(1)}ms`.padStart(11)}`,
+    `  ${padR(kind, 10)}${padL(String(r.rawTokens), 10)}${padL(String(r.outTokens), 10)}` +
+    `${padL(`${ratio}%`, 9)}${padL(`${cMs.toFixed(1)}ms`, 11)}${padL(`${chMs.toFixed(1)}ms`, 11)}`,
   );
   store.save({ source: name, kind, text, chunks, rawTokens: r.rawTokens, outTokens: r.outTokens });
 }
@@ -151,12 +181,12 @@ const st = store.stats();
 console.log(`  已索引: ${st.documents} 篇文档 / ${st.chunks} 个分块 / ${(st.rawBytes / 1024).toFixed(0)} KB 原文\n`);
 
 const queries = ['connection refused', '商品名称', 'req-100123', 'fn42', 'export function'];
-console.log(`  ${'查询':<24}${'命中':>6}${'耗时':>10}`);
+console.log(`  ${padR('查询', 24)}${padL('命中', 6)}${padL('耗时', 10)}`);
 line();
 for (const q of queries) {
   const ms = time(() => store.search(q, { limit: 5 }), 20);
   const n = store.search(q, { limit: 5 }).length;
-  console.log(`  ${q.padEnd(22)}${String(n).padStart(6)}${`${ms.toFixed(2)}ms`.padStart(10)}`);
+  console.log(`  ${padR(q, 24)}${padL(String(n), 6)}${padL(`${ms.toFixed(2)}ms`, 10)}`);
 }
 line();
 store.close();
