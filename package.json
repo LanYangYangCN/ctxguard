@@ -1,0 +1,47 @@
+{
+  "name": "ctxguard",
+  "version": "0.2.0",
+  "description": "MCP 上下文防火墙：在 MCP 协议层拦截工具输出，按内容类型智能压缩 + 全文可检索索引 + 按需回源，零 Agent 插件接入",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "bin": {
+    "ctxguard": "./bin/ctxguard.mjs"
+  },
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "files": [
+    "assets",
+    "bin",
+    "docs",
+    "src",
+    "README.md",
+    "ARCHITECTURE.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "bench": "node examples/bench.mjs",
+    "demo": "node examples/demo.mjs",
+    "calibrate": "node tools/calibrate.mjs",
+    "fit": "node tools/fit-heuristic.mjs",
+    "mcp:fixture": "node fixtures/mock-mcp-server.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "llm",
+    "agent",
+    "context-window",
+    "token-budget",
+    "sqlite",
+    "fts5",
+    "developer-tools"
+  ],
+  "dependencies": {},
+  "devDependencies": {}
+}

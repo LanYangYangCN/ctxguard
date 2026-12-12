@@ -1,0 +1,24 @@
+{
+  "coeff": {
+    "cjk": 1.2734,
+    "latinPerChar": 0.0722,
+    "digitPerChar": 0.36,
+    "punctPerChar": 0.1459,
+    "newline": 0.3891,
+    "spaceRun": 0.0722
+  },
+  "trainMape": 1.58,
+  "holdoutMape": 3.55,
+  "before": {
+    "coeff": {
+      "cjk": 0.72,
+      "latinPerChar": 0.29,
+      "digitPerChar": 0.36,
+      "punctPerChar": 0.45,
+      "newline": 0.12,
+      "spaceRun": 0.1
+    },
+    "trainMape": 39.48,
+    "holdoutMape": 49.17
+  }
+}

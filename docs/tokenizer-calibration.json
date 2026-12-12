@@ -1,0 +1,52 @@
+{
+  "encoder": "cl100k_base",
+  "measuredBy": "tools/calibrate.mjs（使用项目内置的精确 cl100k_base 分词器作基准）",
+  "note": "MAPE 是启发式估算器相对精确分词的平均绝对百分比误差。启发式仅在词表缺失时启用；默认 exact 模式下不影响预算决策精度。",
+  "tuned_mape": 9.41,
+  "max_abs_error_pct": 22.73,
+  "coeff": {
+    "cjk": 1.2734,
+    "latinPerChar": 0.0722,
+    "digitPerChar": 0.36,
+    "punctPerChar": 0.1459,
+    "newline": 0.3891,
+    "spaceRun": 0.0722
+  },
+  "perCorpus": {
+    "english_prose": {
+      "real": 106,
+      "estimated": 106,
+      "errorPct": 0
+    },
+    "chinese_prose": {
+      "real": 170,
+      "estimated": 207,
+      "errorPct": 21.76
+    },
+    "mixed": {
+      "real": 263,
+      "estimated": 298,
+      "errorPct": 13.31
+    },
+    "code_js": {
+      "real": 125,
+      "estimated": 126,
+      "errorPct": 0.8
+    },
+    "logs": {
+      "real": 2699,
+      "estimated": 2839,
+      "errorPct": 5.19
+    },
+    "json": {
+      "real": 1932,
+      "estimated": 1892,
+      "errorPct": -2.07
+    },
+    "numbers": {
+      "real": 44,
+      "estimated": 34,
+      "errorPct": -22.73
+    }
+  }
+}
