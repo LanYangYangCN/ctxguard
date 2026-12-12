@@ -117,7 +117,14 @@ for (const [name, text] of Object.entries(CORPUS)) {
 }
 line();
 const avgMbps = tokenStats.reduce((a, b) => a + b.mbps, 0) / tokenStats.length;
-console.log(`  平均吞吐 ${avgMbps.toFixed(1)} MB/s —— 工具输出的热路径上完全够用（500KB 日志 ≈ 56ms）。`);
+// 这句里的毫秒数**必须从实测值取**，不能写死。
+// 写死过一版"500KB 日志 ≈ 56ms"，换台机器跑出来是 33.9ms ——
+// 输出里印着一个和实测不符的数字，比不印更糟。
+const logEntry = tokenStats.find((s) => s.name.includes('日志'));
+console.log(
+  `  平均吞吐 ${avgMbps.toFixed(1)} MB/s —— 工具输出的热路径上完全够用` +
+  `（日志语料实测 ${logEntry ? logEntry.ms.toFixed(1) : '—'}ms）。`,
+);
 line();
 
 // ─────────────────────────────────────────────────────────────
