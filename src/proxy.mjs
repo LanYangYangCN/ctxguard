@@ -21,7 +21,11 @@ import { ContextStore } from './store.mjs';
 import { compress } from './compress/index.mjs';
 import { chunkText } from './chunk.mjs';
 import { countTokens } from './tokens.mjs';
+import { buildCoverage, coverageMode, COVERAGE_MODES } from './coverage.mjs';
+import { createRefetchLog } from './refetch-log.mjs';
+import { matchLineNumbers } from './refetch.mjs';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 
 /** ctxguard 注入的工具名。 */
 export const SEARCH_TOOL = 'ctxguard_search';
@@ -39,6 +43,8 @@ export const STATS_TOOL = 'ctxguard_stats';
  * @property {number} [thresholdTokens] 小于该 token 数不压缩
  * @property {number} [maxTokens] 摘要目标 token 上限
  * @property {boolean} [statsEnabled]
+ * @property {string} [refetchLog] 回源日志 JSONL 路径（不传则不记录，零开销）
+ * @property {string} [sessionId]  会话标识，默认随机 8 字节十六进制
  * @property {(msg:object)=>void} [onLog]
  */
 
@@ -56,6 +62,8 @@ export class McpProxy extends StdioTransport {
     this.maxTokens = opts.maxTokens ?? 400;
     this.store = new ContextStore(opts.dbPath ?? ':memory:');
     this.onLog = opts.onLog ?? (() => {});
+    this.sessionId = opts.sessionId ?? randomBytes(8).toString('hex');
+    this.refetchLog = opts.refetchLog ? createRefetchLog(opts.refetchLog) : null;
 
     /** 上游 server 的传输 */
     this.upstream = null;
@@ -224,7 +232,16 @@ export class McpProxy extends StdioTransport {
     // 未超阈值 → 原样返回，但仍然入库（便于后续统一检索）
     if (rawTokens <= this.thresholdTokens) {
       this.stats.outTokens += rawTokens;
-      this.#persist(fullText, name, null, rawTokens, rawTokens, null);
+      const kept = this.#persist(fullText, name, null, rawTokens, rawTokens, null);
+      this.#logDeliver({
+        docId: kept.docId,
+        kind: 'text',
+        source: `mcp:${name}`,
+        compressed: false,
+        rawTokens,
+        outTokens: rawTokens,
+        budget: 0,
+      });
       this.respond(id, result);
       return;
     }
@@ -244,6 +261,19 @@ export class McpProxy extends StdioTransport {
       this.stats.compressed += 1;
       this.stats.outTokens += comp.outTokens;
       this.stats.savedTokens += comp.savedTokens;
+
+      this.#logDeliver({
+        docId: saved.docId,
+        kind: comp.kind,
+        source: `mcp:${name}`,
+        compressed: true,
+        rawTokens: comp.rawTokens,
+        outTokens: comp.outTokens,
+        summaryTokens: comp.summaryTokens ?? 0,
+        budget: this.maxTokens,
+        rawText: fullText,
+        summaryText: comp.text,
+      });
 
       // 重建响应：保留非文本内容块，替换文本块
       const newContents = [];
@@ -309,6 +339,75 @@ export class McpProxy extends StdioTransport {
   }
 
   /**
+   * 记录一次「投递」事件，附带摘要的逐字覆盖映射。
+   *
+   * 覆盖映射只在 `refetchLog` 开启时计算 —— 它是 O(行数 × 摘要长度) 的
+   * 字符串包含检查，不该出现在默认热路径上。
+   */
+  #logDeliver(ev) {
+    if (!this.refetchLog) return;
+    const mode = ev.compressed === true ? coverageMode(ev.kind) : COVERAGE_MODES.STRUCTURAL;
+    let cov = null;
+    if (ev.compressed === true && mode === COVERAGE_MODES.SUBSET) {
+      try {
+        cov = buildCoverage(ev.rawText ?? '', ev.summaryText ?? '', { mode });
+      } catch (err) {
+        this.onLog(`覆盖映射失败: ${err.message}`);
+      }
+    }
+    this.refetchLog.append({
+      t: 'deliver',
+      session: this.sessionId,
+      docId: ev.docId,
+      kind: ev.kind ?? 'text',
+      source: ev.source ?? '',
+      compressed: ev.compressed === true,
+      mode,
+      coveredRanges: cov ? cov.coveredRanges : [],
+      totalLines: cov ? cov.totalLines : 0,
+      evaluableLines: cov ? cov.evaluableLines : 0,
+      rawTokens: ev.rawTokens ?? 0,
+      outTokens: ev.outTokens ?? 0,
+      summaryTokens: ev.summaryTokens ?? 0,
+      budget: ev.budget ?? 0,
+    });
+  }
+
+  /**
+   * 记录一次「回源」事件。命中块的 token 数按**实际返回的片段**计，
+   * 不按库里完整块计 —— 那才是真正进入上下文的东西。
+   */
+  #logSearch(query, hits) {
+    if (!this.refetchLog) return;
+    this.refetchLog.append({
+      t: 'search',
+      session: this.sessionId,
+      query,
+      hits: hits.map((h) => {
+        // 命中行级归因需要块的完整文本（snippet 是截断窗口，会漏掉部分命中）
+        let matchedLines = [];
+        try {
+          const chunk = this.store.getChunk(h.chunkId);
+          if (chunk) {
+            matchedLines = matchLineNumbers(chunk.text, chunk.startLine, query).lines;
+          }
+        } catch (err) {
+          this.onLog(`命中行定位失败: ${err.message}`);
+        }
+        return {
+          docId: h.docId,
+          chunkId: h.chunkId,
+          ord: h.ord,
+          startLine: h.startLine ?? null,
+          endLine: h.endLine ?? null,
+          tokens: countTokens(h.snippet ?? ''),
+          matchedLines,
+        };
+      }),
+    });
+  }
+
+  /**
    * ctxguard_search：按需回源。
    */
   #doSearch(args) {
@@ -333,6 +432,7 @@ export class McpProxy extends StdioTransport {
     }
 
     if (hits.length === 0) {
+      this.#logSearch(query, hits);
       return {
         content: [
           {
@@ -342,6 +442,8 @@ export class McpProxy extends StdioTransport {
         ],
       };
     }
+
+    this.#logSearch(query, hits);
 
     const lines = [`[ctxguard] 命中 ${hits.length} 条（query="${query}"）:`];
     for (const h of hits) {
